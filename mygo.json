@@ -1,0 +1,13 @@
+{
+  "name": "GoLauncher",
+  "identifier": "com.object-1ve.golauncher",
+  "version": "0.1.0",
+  "out": "build",
+  "windows": {
+    "displayName": "GoLauncher",
+    "installDirName": "GoLauncher"
+  },
+  "linux": {
+    "webview": false
+  }
+}

@@ -1,0 +1,12 @@
+# mygo build output
+/build/
+/.mygo/
+/dist/
+
+# Go
+*.exe
+*.test
+*.out
+
+# Local update keys
+/mygo-update.key
