@@ -32,15 +32,24 @@ func ToAbsPath(path string) (string, error) {
 	return abs, nil
 }
 
-// PathsExist reports existence per input, order preserved.
+// PathsExist reports existence per input, order preserved. Unlike ToAbsPath
+// it does not resolve symlinks or canonicalize the path: one Stat is enough,
+// and EvalSymlinks would double the filesystem work for every launcher entry.
 func PathsExist(paths []string) []bool {
 	out := make([]bool, len(paths))
 	for i, p := range paths {
-		abs, err := ToAbsPath(p)
-		if err != nil {
-			abs = p
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
 		}
-		_, err = os.Stat(abs)
+		if !filepath.IsAbs(p) {
+			abs, err := filepath.Abs(p)
+			if err != nil {
+				continue
+			}
+			p = abs
+		}
+		_, err := os.Stat(p)
 		out[i] = err == nil
 	}
 	return out

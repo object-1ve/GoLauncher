@@ -15,8 +15,6 @@ import (
 // deliberately not scanned.
 const startMenuPrograms = `C:\ProgramData\Microsoft\Windows\Start Menu\Programs`
 
-const startMenuIconSize = 128
-
 // ScanStartMenuPrograms walks the all-users Start Menu recursively for .lnk
 // files and returns launcher entries.
 func ScanStartMenuPrograms() ([]model.FileInfo, error) {
@@ -90,11 +88,6 @@ func startMenuEntry(path, name string, seen map[string]bool) (model.FileInfo, bo
 		displayName = name[:dot]
 	}
 
-	icon, err := FileIcon(target, startMenuIconSize)
-	if err != nil {
-		icon = "📦"
-	}
-
 	category := "start_menu"
 	openCount := int64(0)
 	isPinned := false
@@ -107,7 +100,7 @@ func startMenuEntry(path, name string, seen map[string]bool) (model.FileInfo, bo
 		Path:              target,
 		Size:              info.Size(),
 		Type:              "exe",
-		Icon:              icon,
+		Icon:              "",
 		Category:          &category,
 		OpenCount:         &openCount,
 		IsPinned:          &isPinned,

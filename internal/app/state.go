@@ -46,6 +46,11 @@ type App struct {
 	flushWake chan struct{}
 	trayIcon  []byte
 
+	// existence checks run off the main thread; one at a time, with at most
+	// one pending rerun after rapid category switches.
+	existsBusy    bool
+	existsPending bool
+
 	pendingToasts []ui.Toast
 }
 
@@ -89,6 +94,7 @@ func (a *App) Start() {
 	a.Icons.refreshScale()
 	a.applySettings()
 	a.Explorer.load(a, a.Explorer.path)
+	a.CheckExistence()
 	go a.flushLoop()
 }
 
@@ -477,28 +483,55 @@ func (a *App) RefreshStartMenu(scan func() ([]model.FileInfo, error)) {
 	}()
 }
 
-// CheckExistence refreshes the Exists flag of every entry.
+// CheckExistence refreshes the Exists flag off the main thread. One check runs
+// at a time; a call during one requests a fresh pass after it, so switching
+// categories quickly never piles up filesystem work.
 func (a *App) CheckExistence() {
+	if a.existsBusy {
+		a.existsPending = true
+		return
+	}
 	all := a.AllFiles()
 	if len(all) == 0 {
 		return
 	}
-	paths := make([]string, len(all))
-	for i, f := range all {
-		paths[i] = f.Path
-	}
-	exists := fsx.PathsExist(paths)
-	byPath := map[string]bool{}
-	for i, p := range paths {
-		byPath[p] = exists[i]
-	}
-	for _, list := range a.Files {
-		for i := range list {
-			if v, ok := byPath[list[i].Path]; ok {
-				list[i].Exists = v
-			}
+	paths := make([]string, 0, len(all))
+	seen := make(map[string]struct{}, len(all))
+	for _, f := range all {
+		if _, ok := seen[f.Path]; ok {
+			continue
 		}
+		seen[f.Path] = struct{}{}
+		paths = append(paths, f.Path)
 	}
+
+	a.existsBusy = true
+	go func() {
+		exists := fsx.PathsExist(paths)
+		mygo.RunOnMain(func() {
+			byPath := make(map[string]bool, len(paths))
+			for i, p := range paths {
+				byPath[p] = exists[i]
+			}
+			changed := false
+			for _, list := range a.Files {
+				for i := range list {
+					if v, ok := byPath[list[i].Path]; ok && list[i].Exists != v {
+						list[i].Exists = v
+						changed = true
+					}
+				}
+			}
+			a.existsBusy = false
+			if changed {
+				a.redraw()
+			}
+			if a.existsPending {
+				a.existsPending = false
+				a.CheckExistence()
+			}
+		})
+	}()
 }
 
 // ------------------------------------------------------------- persistence
@@ -563,6 +596,7 @@ func (a *App) SetCategory(id string) {
 	}
 	a.State.CurrentCategory = id
 	a.markDirty(dirtyFlags{state: true})
+	a.redraw()
 	a.CheckExistence()
 }
 

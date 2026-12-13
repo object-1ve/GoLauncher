@@ -15,12 +15,17 @@ import (
 	"github.com/object-1ve/GoLauncher/internal/win"
 )
 
+// iconFetchLimit caps shell icon extraction. MyGo runs it on the main thread,
+// so a whole grid asking at once would stall category switches.
+const iconFetchLimit = 3
+
 // iconCache maps a shared icon key to its decoded bitmap. Keys are the ones
 // win.SharedIconKey produces, so a whole directory or extension decodes once.
 type iconCache struct {
 	mu      sync.Mutex
 	bitmaps map[string]*ui.Bitmap
 	pending map[string]bool
+	sem     chan struct{}
 	scale   float64
 	onReady func()
 }
@@ -33,14 +38,20 @@ func modMillis(t time.Time) int64 {
 }
 
 func newIconCache() *iconCache {
-	return &iconCache{bitmaps: map[string]*ui.Bitmap{}, pending: map[string]bool{}, scale: 1}
+	return &iconCache{
+		bitmaps: map[string]*ui.Bitmap{},
+		pending: map[string]bool{},
+		sem:     make(chan struct{}, iconFetchLimit),
+		scale:   1,
+	}
 }
 
 // bitmap returns the icon for path, kicking off extraction when it is not
 // cached yet. It must run on the main thread; the extraction finishes on a
 // goroutine and the bitmap is stored by fetch.
 func (c *iconCache) bitmap(path string, size int) *ui.Bitmap {
-	key := win.SharedIconKey(path, c.px(size))
+	px := c.px(size)
+	key := win.SharedIconKey(path, px)
 	c.mu.Lock()
 	b := c.bitmaps[key]
 	start := b == nil && !c.pending[key]
@@ -49,7 +60,7 @@ func (c *iconCache) bitmap(path string, size int) *ui.Bitmap {
 	}
 	c.mu.Unlock()
 	if start {
-		c.fetch(key, path, c.px(size))
+		c.fetch(key, path, px)
 	}
 	return b
 }
@@ -63,7 +74,9 @@ func (c *iconCache) px(size int) int {
 
 func (c *iconCache) fetch(key, path string, px int) {
 	go func() {
+		c.sem <- struct{}{}
 		data, err := mygo.Shell.FileIcon(path, px)
+		<-c.sem
 		mygo.RunOnMain(func() {
 			c.mu.Lock()
 			delete(c.pending, key)
@@ -174,8 +187,5 @@ func buildFileInfo(path string) (model.FileInfo, error) {
 	reparse := win.IsReparsePoint(target)
 	f.IsReparsePoint = &reparse
 	f.Exists = true
-	if icon, err := win.FileIcon(target, model.DefaultIconSize); err == nil {
-		f.Icon = icon
-	}
 	return f, nil
 }
