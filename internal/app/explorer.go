@@ -159,10 +159,14 @@ func (a *App) explorerHeader(c *ui.Context) {
 	e := &a.Explorer
 	ui.Column(c).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		ui.Row(c).Padding(8, 10).Gap(6).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "←").Width(34).Disabled(len(e.history) <= 1).Clicked() {
+			back := ui.Button(c, "").Width(34).Label("返回").Disabled(len(e.history) <= 1)
+			back.Children(func() { ui.Icon(c, backIcon).FontSize(15) })
+			if back.Clicked() {
 				a.goBack()
 			}
-			if ui.Button(c, "⌂").Width(34).Clicked() {
+			home := ui.Button(c, "").Width(34).Label("此电脑")
+			home.Children(func() { ui.Icon(c, homeIcon).FontSize(15) })
+			if home.Clicked() {
 				a.navigate("")
 			}
 			if ui.Button(c, "终端").Clicked() {
@@ -194,7 +198,7 @@ func (a *App) explorerHeader(c *ui.Context) {
 				a.navigate("")
 			}
 			for i, p := range parts {
-				ui.Text(c, "›").TextColor(t.TextMuted)
+				ui.Icon(c, chevronIcon).FontSize(12).TextColor(t.TextMuted)
 				if ui.Button(c, p).Clicked() {
 					a.navigate(strings.Join(parts[:i+1], string(filepath.Separator)))
 				}
