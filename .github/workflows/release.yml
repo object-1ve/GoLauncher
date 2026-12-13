@@ -1,0 +1,131 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      REF_NAME: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
+      RUN_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:REF_TYPE -eq "tag") {
+            $version = $env:REF_NAME -replace "^v", ""
+            if ($version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+              throw "Tag '$env:REF_NAME' is not a version tag (expected vX.Y.Z)."
+            }
+          } else {
+            $manifest = Get-Content -Raw -LiteralPath "mygo.json" | ConvertFrom-Json
+            if (-not $manifest.version) {
+              throw "mygo.json has no version."
+            }
+            $version = "$($manifest.version)-dev.$($env:RUN_NUMBER)"
+          }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $version"
+
+      - name: Build
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          Write-Host "Building GoLauncher $env:VERSION"
+          go tool mygo build -version $env:VERSION -platform windows/amd64
+
+      - name: Package artifacts
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $version = $env:VERSION
+          $source = "build/windows-amd64"
+          $release = "build/release"
+          $portable = "build/portable"
+
+          if (-not (Test-Path -LiteralPath "$source/GoLauncher.exe")) {
+            throw "Missing $source/GoLauncher.exe"
+          }
+
+          $installer = Get-ChildItem -LiteralPath $source -Filter "golauncher-setup-*-amd64.exe" |
+            Select-Object -First 1
+          if (-not $installer) {
+            throw "Missing the NSIS installer in $source"
+          }
+
+          Remove-Item -LiteralPath $release, $portable -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $release, $portable -Force | Out-Null
+
+          # Portable build: everything the build produced except the installer.
+          Get-ChildItem -LiteralPath $source -Force |
+            Where-Object { $_.Name -ne $installer.Name } |
+            Copy-Item -Destination $portable -Recurse -Force
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $portablePath = (Resolve-Path -LiteralPath $portable).Path
+          $zip = Join-Path $release "GoLauncher-$version-windows-amd64.zip"
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $portablePath,
+            $zip,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false
+          )
+
+          Copy-Item -LiteralPath $installer.FullName -Destination $release
+
+          $files = Get-ChildItem -LiteralPath $release -File | Sort-Object Name
+          $sums = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $sums | Set-Content -LiteralPath (Join-Path $release "SHA256SUMS.txt") -Encoding ascii
+
+          Get-ChildItem -LiteralPath $release | Select-Object Name, Length
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoLauncher-${{ steps.version.outputs.version }}-windows-amd64
+          path: build/release/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: GoLauncher ${{ github.ref_name }}
+          files: build/release/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          make_latest: true
