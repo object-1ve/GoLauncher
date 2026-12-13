@@ -598,7 +598,7 @@ func (a *App) SetCategory(id string) {
 	}
 	a.State.CurrentCategory = id
 	a.markDirty(dirtyFlags{state: true})
-	a.redraw()
+	a.resetLauncherScroll()
 	a.CheckExistence()
 }
 

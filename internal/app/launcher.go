@@ -22,6 +22,12 @@ type searchState struct {
 // launcherState is the per-category grid.
 type launcherState struct {
 	refreshing bool
+	// A grid keeps its measured width and scroll offset across category
+	// switches; otherwise the first frame of every switch has to guess the
+	// columns and visibly lays the items out again.
+	grid       ui.GridState
+	pinnedGrid ui.GridState
+	groupGrids map[string]*ui.GridState
 }
 
 // fileInfoState is the edit dialog of one launcher entry.
@@ -245,15 +251,15 @@ func (a *App) launcher(c *ui.Context) {
 		ui.Scroll(c).Grow(1).Padding(8).Children(func() {
 			if len(pinned) > 0 {
 				ui.Text(c, "📌 置顶").FontSize(11).TextColor(t.TextMuted).Padding(4, 6)
-				a.tileGrid(c, pinned)
+				a.tileGrid(c, &a.Launcher.pinnedGrid, pinned)
 			}
 			if a.State.ClassifyMethod == model.ClassifyNone {
-				a.tileGrid(c, rest)
+				a.tileGrid(c, &a.Launcher.grid, rest)
 				return
 			}
 			for _, g := range groups {
 				ui.Text(c, g.Label).FontSize(11).TextColor(t.TextMuted).Padding(8, 6, 4, 6)
-				a.tileGrid(c, g.Files)
+				a.tileGrid(c, a.groupGrid(g.Key), g.Files)
 			}
 		})
 	})
@@ -267,14 +273,40 @@ func (a *App) launcher(c *ui.Context) {
 
 // tileGrid draws one row-wrapped group of tiles. Tile width follows the
 // icon size setting; the grid virtualizes, so only visible tiles are built.
-func (a *App) tileGrid(c *ui.Context, files []model.FileInfo) {
+func (a *App) tileGrid(c *ui.Context, state *ui.GridState, files []model.FileInfo) {
 	if len(files) == 0 {
 		return
 	}
 	icon := float32(a.Settings.Appearance.IconSize)
-	ui.GridView(c, nil, len(files), icon+40, icon+46, func(i int) {
+	ui.GridView(c, state, len(files), icon+40, icon+46, func(i int) {
 		a.tile(c, files[i], icon)
 	}).Gap(4).Padding(2)
+}
+
+// groupGrid keeps one grid state per category and classification bucket, so
+// switching back to a grouped category lays it out from a known width.
+func (a *App) groupGrid(key string) *ui.GridState {
+	if a.Launcher.groupGrids == nil {
+		a.Launcher.groupGrids = map[string]*ui.GridState{}
+	}
+	id := a.State.CurrentCategory + "\x00" + key
+	state := a.Launcher.groupGrids[id]
+	if state == nil {
+		state = &ui.GridState{}
+		a.Launcher.groupGrids[id] = state
+	}
+	return state
+}
+
+// resetLauncherScroll puts every category grid back at its first row. The
+// states are reused for layout stability; the old offset must not leak into
+// another category's, shorter list.
+func (a *App) resetLauncherScroll() {
+	a.Launcher.grid.ScrollTo(0, ui.Start)
+	a.Launcher.pinnedGrid.ScrollTo(0, ui.Start)
+	for _, state := range a.Launcher.groupGrids {
+		state.ScrollTo(0, ui.Start)
+	}
 }
 
 func (a *App) tile(c *ui.Context, f model.FileInfo, icon float32) {
@@ -295,7 +327,11 @@ func (a *App) tile(c *ui.Context, f model.FileInfo, icon float32) {
 		if b := a.Icons.bitmap(f.Path, int(icon)); b != nil {
 			ui.Image(c, b).Size(icon, icon).Fit(ui.Contain)
 		} else {
-			ui.Text(c, displayIcon(f)).FontSize(icon * 0.8).TextAlign(ui.Center)
+			// Reserve the bitmap's box while the icon loads, so the label
+			// does not shift when the emoji is replaced by the image.
+			ui.Column(c).Size(icon, icon).Center().Children(func() {
+				ui.Text(c, displayIcon(f)).FontSize(icon * 0.8).TextAlign(ui.Center)
+			})
 		}
 		if a.Settings.Appearance.ShowFileName {
 			name := f.DisplayName
