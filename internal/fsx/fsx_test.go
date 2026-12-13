@@ -83,7 +83,13 @@ func TestListDirectorySortingAndFields(t *testing.T) {
 	mustWrite(t, filepath.Join(dir, "plain"), 5)
 	mustMkdir(t, filepath.Join(dir, "$RECYCLE.BIN"))
 
-	cached := map[string]int64{filepath.Join(dir, "zeta"): 4096}
+	// The cache key must use the same canonical path ListDirectory derives,
+	// which can differ from t.TempDir() through 8.3 names on CI runners.
+	cachedDir, err := ToAbsPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := map[string]int64{filepath.Join(cachedDir, "zeta"): 4096}
 	entries, err := ListDirectory(dir, cached)
 	if err != nil {
 		t.Fatal(err)
