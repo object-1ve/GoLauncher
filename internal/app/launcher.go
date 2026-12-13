@@ -66,6 +66,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	a.fileInfoDialog(c)
 	a.updateDialog(c)
+	a.askDialog(c, false)
 }
 
 // theme returns the app's own theme, derived from the desktop's and tinted
@@ -422,6 +423,10 @@ func (a *App) launcherMenu(c *ui.Context, m *ui.Menu) {
 	}
 	if m.Item("刷新开始菜单").Chosen() {
 		a.RefreshStartMenu(scanStartMenu)
+	}
+	m.Separator()
+	if m.Item("从 OopsLauncher 导入…").Chosen() {
+		a.openImportDialog(false)
 	}
 }
 

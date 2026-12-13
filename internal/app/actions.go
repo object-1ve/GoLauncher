@@ -11,6 +11,7 @@ import (
 
 	"github.com/object-1ve/GoLauncher/internal/fsx"
 	"github.com/object-1ve/GoLauncher/internal/model"
+	"github.com/object-1ve/GoLauncher/internal/store"
 	"github.com/object-1ve/GoLauncher/internal/win"
 )
 
@@ -216,12 +217,46 @@ func (a *App) saveFileInfo() {
 
 func (a *App) addCategoryDialog() {
 	a.SettingsUI.asking = true
+	a.SettingsUI.askInSettings = false
 	a.SettingsUI.askKind = "category"
 	a.SettingsUI.askText = ""
 }
 
+// openImportDialog offers to merge the categories and files of the Tauri
+// OopsLauncher, whose database this app can read directly.
+func (a *App) openImportDialog(inSettings bool) {
+	source, ok := store.OopsLauncherDBPath()
+	if !ok {
+		a.toast("未找到 OopsLauncher 数据库", "warning")
+		return
+	}
+	a.SettingsUI.asking = true
+	a.SettingsUI.askInSettings = inSettings
+	a.SettingsUI.askKind = "import"
+	a.SettingsUI.askText = source
+}
+
+func (a *App) importOopsLauncher(source string) {
+	a.Flush()
+	result, err := a.Store.ImportOopsLauncher(source)
+	if err != nil {
+		a.toast("导入失败: "+err.Error(), "error")
+		return
+	}
+	a.Categories = loadCategories(a.Store)
+	a.Files = loadFiles(a.Store, a.Categories)
+	a.CheckExistence()
+	a.redraw()
+	if result.Categories == 0 && result.Files == 0 {
+		a.toast("没有可导入的新数据", "warning")
+		return
+	}
+	a.toast(fmt.Sprintf("已导入 %d 个分类、%d 个文件", result.Categories, result.Files), "success")
+}
+
 func (a *App) renameCategory(id string) {
 	a.SettingsUI.asking = true
+	a.SettingsUI.askInSettings = false
 	a.SettingsUI.askKind = "rename"
 	a.SettingsUI.askID = id
 	a.SettingsUI.askText = a.CategoryName(id)
@@ -314,7 +349,7 @@ func (a *App) settingsView(c *ui.Context) {
 			})
 		})
 	})
-	a.askDialog(c)
+	a.askDialog(c, true)
 }
 
 func (a *App) generalSettings(c *ui.Context) {
@@ -347,6 +382,16 @@ func (a *App) generalSettings(c *ui.Context) {
 		a.settingRow(c, "启动后隐藏", "启动文件后自动隐藏主窗口", func() {
 			if ui.Switch(c, &g.HideAfterLaunch).Changed() {
 				a.SaveSettings()
+			}
+		})
+	})
+	ui.Text(c, "数据迁移").Bold().FontSize(14).Padding(8, 0, 4, 0)
+	ui.Text(c, "从旧版 OopsLauncher 导入分类与文件").FontSize(11).TextColor(t.TextMuted).Padding(0, 0, 6, 0)
+	migration := ui.Column(c).Gap(2).Padding(12).Radius(10).Background(t.Surface).Border(1, t.Border)
+	migration.Children(func() {
+		a.settingRow(c, "从 OopsLauncher 导入", "将旧版分类及分类中的文件合并到当前数据", func() {
+			if ui.Button(c, "导入").Clicked() {
+				a.openImportDialog(true)
 			}
 		})
 	})
@@ -499,24 +544,38 @@ func (a *App) settingRow(c *ui.Context, name, hint string, control func()) {
 	})
 }
 
-func (a *App) askDialog(c *ui.Context) {
+func (a *App) askDialog(c *ui.Context, inSettings bool) {
+	if a.SettingsUI.askInSettings != inSettings {
+		return
+	}
 	t := c.Theme()
 	ui.Modal(c, &a.SettingsUI.asking, func() {
-		panel := ui.Column(c).Width(360).Padding(20).Gap(12).Radius(12).Background(t.Background)
+		panel := ui.Column(c).Width(430).Padding(20).Gap(12).Radius(12).Background(t.Background)
 		panel.Children(func() {
-			title := "添加分类"
-			if a.SettingsUI.askKind == "rename" {
-				title = "重命名分类"
-			}
-			ui.Text(c, title).Bold().FontSize(15)
-			if ui.TextInput(c, &a.SettingsUI.askText).AutoFocus().Label(title).Submitted() {
-				a.confirmAsk()
+			if a.SettingsUI.askKind == "import" {
+				ui.Text(c, "从 OopsLauncher 导入").Bold().FontSize(15)
+				ui.Text(c, "将导入以下数据库中的分类和分类中的文件：").FontSize(12)
+				ui.Text(c, a.SettingsUI.askText).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, "现有数据不会被删除；重复导入会跳过已有分类和文件。开始菜单可在导入后重新扫描。").FontSize(12).TextColor(t.TextMuted)
+			} else {
+				title := "添加分类"
+				if a.SettingsUI.askKind == "rename" {
+					title = "重命名分类"
+				}
+				ui.Text(c, title).Bold().FontSize(15)
+				if ui.TextInput(c, &a.SettingsUI.askText).AutoFocus().Label(title).Submitted() {
+					a.confirmAsk()
+				}
 			}
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				if ui.Button(c, "取消").Clicked() {
 					a.SettingsUI.asking = false
 				}
-				if ui.PrimaryButton(c, "确定").Clicked() {
+				confirmLabel := "确定"
+				if a.SettingsUI.askKind == "import" {
+					confirmLabel = "导入"
+				}
+				if ui.PrimaryButton(c, confirmLabel).Clicked() {
 					a.confirmAsk()
 				}
 			})
@@ -527,6 +586,10 @@ func (a *App) askDialog(c *ui.Context) {
 func (a *App) confirmAsk() {
 	s := a.SettingsUI
 	a.SettingsUI.asking = false
+	if s.askKind == "import" {
+		a.importOopsLauncher(s.askText)
+		return
+	}
 	name := strings.TrimSpace(s.askText)
 	if name == "" {
 		return
