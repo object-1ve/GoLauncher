@@ -290,7 +290,7 @@ func (a *App) tile(c *ui.Context, f model.FileInfo, icon float32) {
 		if b := a.Icons.bitmap(f.Path, int(icon)); b != nil {
 			ui.Image(c, b).Size(icon, icon).Fit(ui.Contain)
 		} else {
-			ui.Text(c, f.Icon).FontSize(icon * 0.8).TextAlign(ui.Center)
+			ui.Text(c, displayIcon(f)).FontSize(icon * 0.8).TextAlign(ui.Center)
 		}
 		if a.Settings.Appearance.ShowFileName {
 			name := f.DisplayName
@@ -469,7 +469,7 @@ func (a *App) searchRow(c *ui.Context, i int) {
 	t := c.Theme()
 	f := a.Search.results[i]
 	ui.Row(c).Padding(8, 10).Gap(10).AlignItems(ui.Center).Radius(6).Children(func() {
-		ui.Text(c, f.Icon).FontSize(16)
+		ui.Text(c, displayIcon(f)).FontSize(16)
 		ui.Column(c).Grow(1).Gap(1).Children(func() {
 			ui.Text(c, f.DisplayName).FontSize(13).SingleLine()
 			ui.Text(c, f.Path).FontSize(11).TextColor(t.TextMuted).SingleLine()

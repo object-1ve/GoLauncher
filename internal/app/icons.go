@@ -103,6 +103,16 @@ func (c *iconCache) forget() {
 	c.mu.Unlock()
 }
 
+// displayIcon is the text glyph shown while a path's bitmap is not ready.
+// Icon may hold a data URI (the Start-menu scan and entries created by older
+// builds store one); drawing that as text floods the grid with base64.
+func displayIcon(f model.FileInfo) string {
+	if icon := strings.TrimSpace(f.Icon); icon != "" && !strings.HasPrefix(icon, "data:") {
+		return icon
+	}
+	return emojiFor(f)
+}
+
 // textPreviewExts are the extensions whose content the old app inlined.
 var textPreviewExts = map[string]bool{
 	"txt": true, "md": true, "json": true, "js": true, "ts": true,
