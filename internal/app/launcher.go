@@ -124,7 +124,11 @@ func (a *App) titleBar(c *ui.Context, bar ui.TitleBar) {
 	row := ui.Row(c).Height(height).Padding(0, bar.Right+8, 0, bar.Left+12).
 		AlignItems(ui.Center).Gap(8).DragWindow().Background(t.Surface)
 	row.Children(func() {
-		ui.Icon(c, searchIcon).FontSize(15).TextColor(t.TextMuted)
+		if a.Logo != nil {
+			ui.Image(c, a.Logo).Size(20, 20).Fit(ui.Contain)
+		} else {
+			ui.Icon(c, searchIcon).FontSize(15).TextColor(t.TextMuted)
+		}
 		ui.Text(c, "GoLauncher").Bold().FontSize(13)
 		ui.Spacer(c)
 		if ui.Button(c, "搜索").Clicked() {

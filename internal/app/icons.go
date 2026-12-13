@@ -46,6 +46,26 @@ func newIconCache() *iconCache {
 	}
 }
 
+// loadLogo reads the icon that ships in resources/icon.png: the same artwork
+// is the executable's icon, and the old app shows it in its title bar.
+func (a *App) loadLogo() {
+	if a.Logo != nil || len(a.trayIcon) > 0 {
+		return
+	}
+	dir, err := mygo.App.Path(mygo.PathResources)
+	if err != nil {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "icon.png"))
+	if err != nil {
+		return
+	}
+	a.trayIcon = data
+	if bitmap, err := ui.DecodeBitmapScaled(data, 96); err == nil {
+		a.Logo = bitmap
+	}
+}
+
 // bitmap returns the icon for path, kicking off extraction when it is not
 // cached yet. It must run on the main thread; the extraction finishes on a
 // goroutine and the bitmap is stored by fetch.

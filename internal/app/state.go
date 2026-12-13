@@ -41,6 +41,7 @@ type App struct {
 	Tray        *mygo.Tray
 
 	Icons *iconCache
+	Logo  *ui.Bitmap
 
 	dirty     dirtyFlags
 	flushWake chan struct{}
@@ -104,6 +105,7 @@ func (a *App) View(c *ui.Context) { a.view(c) }
 // SetTray builds the notification-area icon. newTray is mygo.NewTray, passed
 // in so this package stays testable without a running app.
 func (a *App) SetTray(newTray func(mygo.TrayOptions) (*mygo.Tray, error)) {
+	a.loadLogo()
 	icon := a.trayIcon
 	if len(icon) == 0 {
 		icon = defaultTrayIcon()

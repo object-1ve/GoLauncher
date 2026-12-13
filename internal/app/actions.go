@@ -360,7 +360,7 @@ func (a *App) generalSettings(c *ui.Context) {
 	ui.Text(c, "配置应用的基础行为与系统集成").FontSize(12).TextColor(t.TextMuted).Padding(2, 0, 12, 0)
 	card := ui.Column(c).Gap(2).Padding(12).Radius(10).Background(t.Surface).Border(1, t.Border)
 	card.Children(func() {
-		a.settingRow(c, "开机自启动", "登录 Windows 时自动启动 OopsLauncher", func() {
+		a.settingRow(c, "开机自启动", "登录 Windows 时自动启动 GoLauncher", func() {
 			if ui.Switch(c, &g.AutoStart).Changed() {
 				a.syncAutostart()
 			}
@@ -521,7 +521,10 @@ func isModifierKey(k ui.Key) bool {
 func (a *App) aboutSettings(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "OopsLauncher").Bold().FontSize(20)
+		if a.Logo != nil {
+			ui.Image(c, a.Logo).Size(88, 88).Fit(ui.Contain).Radius(22)
+		}
+		ui.Text(c, "GoLauncher").Bold().FontSize(20)
 		ui.Text(c, "版本 "+mygo.App.Version()).FontSize(13).TextColor(t.TextMuted)
 		ui.Text(c, "一个极简、高效的启动器，用 Go 与 MyGo 重写").FontSize(13)
 		ui.Text(c, "MyGo "+mygo.Version).FontSize(11).TextColor(t.TextMuted)
@@ -769,7 +772,7 @@ func (a *App) copyTime() {
 }
 
 func (a *App) testNotification() {
-	a.notify("OopsLauncher 通知测试", "触发时间："+time.Now().Format("2006-01-02 15:04:05"))
+	a.notify("GoLauncher 通知测试", "触发时间："+time.Now().Format("2006-01-02 15:04:05"))
 }
 
 func (a *App) notify(title, body string) {
